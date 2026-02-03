@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { NodeData, GraphData, ConstraintItem, ChatMessage, AttachmentType, ChatAttachment } from '../types';
 import { X, AlertTriangle, ArrowRight, Activity, Truck, Package, AlertCircle, Calculator, CheckCircle2, Clock, DollarSign, BarChart3, FileText, Bot, User, Send, BrainCircuit, ArrowLeft, GitCommit, Layers, FileSpreadsheet, ChevronDown, Download, Share, Workflow, Database, RefreshCw, Filter, Split, PlayCircle, FileCheck, Check, Maximize2, Minimize2, Move } from 'lucide-react';
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import { MiniInventoryChart, MiniProductionTable, MiniPlanCards } from './ChatWidgets';
 
 interface Props {
