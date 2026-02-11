@@ -44,7 +44,12 @@ const SupplyChainGraph: React.FC<Props> = ({ data, onNodeHover, onNodeClick, onB
     
     const zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.1, 4])
-      .filter((event) => event.type === 'wheel')
+      .filter((event) => {
+        if (event.ctrlKey) return false;
+        if (event.type === 'wheel') return true;
+        if (event.type === 'mousedown') return event.button === 0;
+        return false;
+      })
       .on("zoom", (event) => {
         g.attr("transform", event.transform);
       });
@@ -264,15 +269,27 @@ const SupplyChainGraph: React.FC<Props> = ({ data, onNodeHover, onNodeClick, onB
       simulationStateRef.current = simulationNodes;
     });
 
+    const getGraphCoords = (event: any): [number, number] => {
+      if (!event.sourceEvent || !svgRef.current) {
+        return [event.x, event.y];
+      }
+      const [px, py] = d3.pointer(event.sourceEvent, svgRef.current);
+      const transform = d3.zoomTransform(svgRef.current);
+      return [transform.invertX(px), transform.invertY(py)];
+    };
+
     function dragstarted(event: any) {
+      event.sourceEvent?.stopPropagation?.();
       if (!event.active) simulation.alphaTarget(0.3).restart();
-      event.subject.fx = event.subject.x;
-      event.subject.fy = event.subject.y;
+      const [x, y] = getGraphCoords(event);
+      event.subject.fx = x;
+      event.subject.fy = y;
     }
 
     function dragged(event: any) {
-      event.subject.fx = event.x;
-      event.subject.fy = event.y;
+      const [x, y] = getGraphCoords(event);
+      event.subject.fx = x;
+      event.subject.fy = y;
     }
 
     function dragended(event: any) {
