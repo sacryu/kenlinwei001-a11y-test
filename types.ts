@@ -1,4 +1,5 @@
 
+
 export enum NodeType {
   SUPPLIER = 'SUPPLIER',
   BASE = 'BASE',
@@ -156,10 +157,12 @@ export interface LLMConfig {
 // Theme Configuration
 export type LayoutMode = 'bento' | 'cinematic' | 'balanced';
 export type GlobalMode = 'light' | 'dark' | 'warm' | 'cool' | 'fresh';
+export type BrandColor = 'indigo' | 'blue' | 'emerald' | 'violet' | 'orange' | 'slate';
 
 export interface ThemeConfig {
   layoutMode: LayoutMode;
   globalMode: GlobalMode;
+  brandColor: BrandColor; // New: Primary Brand Color
   heroColor: string;
   operationsColor: string;
   productionColor: string;

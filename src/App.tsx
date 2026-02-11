@@ -1,11 +1,9 @@
-
-
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { 
   LayoutDashboard, Network, TrendingUp, Package, ShoppingCart, 
   Factory, Zap, Settings, Menu, Sparkles, X, MessageSquare,
-  CalendarRange, BarChart3
+  CalendarRange, BarChart3, AlertTriangle
 } from 'lucide-react';
 
 import SupplyChainGraph from './components/SupplyChainGraph';
@@ -24,9 +22,20 @@ import { GraphData, NodeData, ChatMessage, LLMConfig, ThemeConfig, ScenarioConfi
 import { db } from './services/db';
 import { executeText2SQL, executeGraphTopology } from './services/mcp';
 
+// Helper to safely get API key from window.process if available
+const getApiKey = () => {
+  try {
+    // Check if window.process exists (from our polyfill)
+    return (window as any).process?.env?.API_KEY || '';
+  } catch (e) {
+    return '';
+  }
+};
+
 export default function App() {
   // --- State ---
-  const [activeView, setActiveView] = useState('dashboard');
+  // Default to 'graph' to show the problem immediately
+  const [activeView, setActiveView] = useState('graph'); 
   const [graphData] = useState<GraphData>(MOCK_DATA);
   const [hoveredNode, setHoveredNode] = useState<{ node: NodeData | null, x: number, y: number }>({ node: null, x: 0, y: 0 });
   const [selectedNode, setSelectedNode] = useState<NodeData | null>(null);
@@ -38,23 +47,25 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // Chat State
-  const [isChatOpen, setIsChatOpen] = useState(false); // Closed by default
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { id: '1', role: 'model', content: '您好！我是供应链智能决策助手。您可以问我关于库存、订单或风险的任何问题。', timestamp: new Date() }
+    { id: '1', role: 'model', content: '警报：检测到上游锂矿供应中断，导致常州基地库存告急。请查看拓扑图红点区域。', timestamp: new Date() }
   ]);
   const [isThinking, setIsThinking] = useState(false);
 
   // Constraints & Simulation
   const [constraints, setConstraints] = useState(INITIAL_CONSTRAINTS);
   const [isSimulating, setIsSimulating] = useState(false);
-  const [showAnomalyModal, setShowAnomalyModal] = useState(false);
+  // Auto-show modal on start to simulate "Startup Deduction"
+  const [showAnomalyModal, setShowAnomalyModal] = useState(true); 
+
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [simulationConfig, setSimulationConfig] = useState<ScenarioConfig[]>([]);
 
   // Configs
   const [llmConfig, setLlmConfig] = useState<LLMConfig>({
       provider: 'gemini',
-      apiKey: process.env.API_KEY || '',
+      apiKey: getApiKey(), // Use safe getter
       modelName: 'gemini-3-flash-preview'
   });
   
@@ -89,8 +100,9 @@ export default function App() {
     db.seed();
     
     // Inject global API key if present and not set in config
-    if (process.env.API_KEY && !llmConfig.apiKey) {
-        setLlmConfig(prev => ({ ...prev, apiKey: process.env.API_KEY! }));
+    const envKey = getApiKey(); // Use safe getter
+    if (envKey && !llmConfig.apiKey) {
+        setLlmConfig(prev => ({ ...prev, apiKey: envKey }));
     }
 
     // Load Theme from LocalStorage
@@ -242,7 +254,7 @@ export default function App() {
           // 3. Call LLM
           if (llmConfig.provider === 'gemini') {
               // Ensure we use the API key from process.env if available, or the one in config (fallback)
-              const apiKeyToUse = process.env.API_KEY || llmConfig.apiKey;
+              const apiKeyToUse = getApiKey() || llmConfig.apiKey; // Use safe getter
               
               if (!apiKeyToUse) {
                   responseText = "Error: API Key is missing. Please configure it in settings or environment.";
@@ -384,7 +396,7 @@ export default function App() {
               {!isSidebarCollapsed && (
                   <div>
                       <h1 className={`font-bold text-lg leading-tight ${themeConfig.globalMode === 'dark' ? 'text-slate-100' : 'text-slate-800'}`}>LinkFlow</h1>
-                      <p className={`text-[10px] font-bold uppercase tracking-wider ${themeConfig.globalMode === 'dark' ? 'text-slate-500' : 'text-slate-400'}`}>Supply Chain AI</p>
+                      <p className={`text-[10px] font-bold uppercase tracking-wider ${themeConfig.globalMode === 'dark' ? 'text-slate-500' : 'text-slate-400'}`}>Repair & Simulation</p>
                   </div>
               )}
           </button>
@@ -393,7 +405,7 @@ export default function App() {
               <div className="mb-6">
                   {!isSidebarCollapsed && <div className={`text-xs font-bold uppercase mb-3 px-2 ${themeConfig.globalMode === 'dark' ? 'text-slate-600' : 'text-slate-400'}`}>Core Modules</div>}
                   <SidebarItem id="dashboard" label="运营看板" icon={LayoutDashboard} />
-                  <SidebarItem id="graph" label="全景拓扑" icon={Network} />
+                  <SidebarItem id="graph" label="本体拓扑 (Ontology)" icon={Network} />
                   <SidebarItem id="sales" label="销售预测" icon={TrendingUp} />
                   <SidebarItem id="capacity" label="产能规划" icon={CalendarRange} />
                   <SidebarItem id="inventory" label="库存监控" icon={Package} />
@@ -420,6 +432,19 @@ export default function App() {
       {/* Main Content */}
       <div className={`flex-1 flex flex-col relative overflow-hidden ${currentThemeStyles.contentBg}`}>
           {renderContent()}
+          
+          {/* Global Alert for Broken State */}
+          {activeView === 'graph' && (
+              <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 animate-in slide-in-from-top-4 fade-in">
+                  <button 
+                    onClick={() => setShowAnomalyModal(true)}
+                    className="bg-red-500 hover:bg-red-600 text-white px-6 py-3 rounded-full shadow-xl shadow-red-500/30 flex items-center gap-3 transition-all hover:scale-105 active:scale-95 border-2 border-white/20 backdrop-blur-sm"
+                  >
+                      <AlertTriangle size={20} className="animate-pulse"/>
+                      <span className="font-bold">系统处于临界状态 - 点击启动修复</span>
+                  </button>
+              </div>
+          )}
           
           {/* Graph Tooltip - Passed handleDrillDown for explicit action */}
           {activeView === 'graph' && hoveredNode.node && (

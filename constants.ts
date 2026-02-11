@@ -1,294 +1,167 @@
 
-import { ConstraintCategory, GraphData, NodeType, NodeData, LinkData, ScenarioEvent, ProductionLineData, OrderData } from './types';
+import { ConstraintCategory, GraphData, NodeType, NodeData, LinkData, ProductionLineData } from './types';
 
-// Existing Constraints
+// --- SCENARIO: LITHIUM CRISIS & ONTOLOGY REPAIR ---
 export const INITIAL_CONSTRAINTS: ConstraintCategory[] = [
   {
-    id: 'orders',
-    name: '订单优先级与交付约束',
+    id: 'recovery',
+    name: 'Ontology Repair Rules',
     items: [
       { 
-        id: 'c1', 
-        label: '订单锁定不做调整', 
-        description: '冻结期内订单禁止变更，保障排产稳定性', 
+        id: 'r1', 
+        label: '启用战略储备 (Strategic Reserve)', 
+        description: '允许调用保税区VMI仓库的紧急备货（成本+15%）', 
         enabled: true, 
         impactLevel: 'high',
-        logic: { relationType: 'TRIGGER', attribute: 'status', operator: '=', value: 'LOCKED', actionDescription: 'Reject changes' }
+        logic: { relationType: 'TRIGGER', attribute: 'inventoryLevel', operator: '<', value: 1000, actionDescription: 'Unlock VMI Object' }
       },
       { 
-        id: 'c2', 
-        label: '战略客户优先分配', 
-        description: '高利润/战略级客户优先保障资源分配', 
-        enabled: true, 
-        impactLevel: 'high',
-        logic: { relationType: 'IMPACT', attribute: 'priority', operator: '=', value: 'VIP', actionDescription: 'Allocate first' }
-      },
-      { 
-        id: 'c3', 
-        label: '跨基地拆分交付', 
-        description: '允许将单个大订单拆分至不同基地生产', 
+        id: 'r2', 
+        label: '跨基地产能借调 (Capacity Sharing)', 
+        description: '允许将华东基地订单转移至西南基地生产（物流T+2）', 
         enabled: false, 
         impactLevel: 'medium',
-        logic: { relationType: 'QUERY', attribute: 'volume', operator: '>', value: 10000, actionDescription: 'Split order' }
+        logic: { relationType: 'IMPACT', attribute: 'utilization', operator: '>', value: 95, actionDescription: 'Re-route Order Object' }
       },
     ]
-  },
-  {
-    id: 'production',
-    name: '产能与产线约束',
-    items: [
-      { id: 'c4', label: '产线专线专用', description: '特定型号仅在认证产线生产，避免频繁转产', enabled: true, impactLevel: 'high', logic: { relationType: 'TRIGGER', actionDescription: 'Limit routing' } },
-      { id: 'c5', label: '最小批量限制', description: '低于最小经济批量不排产', enabled: true, impactLevel: 'medium', logic: { relationType: 'TRIGGER', attribute: 'quantity', operator: '<', value: 500 } },
-    ]
-  },
-  {
-    id: 'inventory',
-    name: '物料与库存约束',
-    items: [
-      { id: 'c7', label: '安全库存硬性红线', description: '低于安全水位立即触发紧急采购', enabled: true, impactLevel: 'high', logic: { relationType: 'TRIGGER', attribute: 'inventoryLevel', operator: '<', value: 2000, actionDescription: 'Trigger PO' } },
-    ]
   }
 ];
 
-// New: Simulation Scenarios
-export const INITIAL_SCENARIOS: ScenarioEvent[] = [
-  {
-    id: 'evt_supply_delay',
-    type: 'SUPPLY_DELAY',
-    label: '赣锋锂业 - 原料物流延期',
-    description: '受暴雨影响，原料预计延期7天抵达常州/洛阳基地，影响排产。',
-    targetNodeId: 'sup-0', // Maps to 赣锋锂业
-    severity: 'high',
-    active: false
-  },
-  {
-    id: 'evt_demand_spike',
-    type: 'DEMAND_SPIKE',
-    label: '小鹏 - 交付提前',
-    description: '客户要求W42批次提前3天交付，需插单生产。',
-    targetNodeId: 'cust-0', // Maps to 小鹏
-    severity: 'medium',
-    active: false
-  },
-  {
-    id: 'evt_forecast_drop',
-    type: 'FORECAST_DROP',
-    label: '马自达 - 季度预测缩减',
-    description: 'Q4销售预测下调15%，导致专用产线产能过剩。',
-    targetNodeId: 'cust-2', // Maps to 马自达
-    severity: 'medium',
-    active: false
-  },
-  {
-    id: 'evt_inventory_overflow',
-    type: 'INVENTORY_OVERFLOW',
-    label: '江门基地 - NCM成品积压',
-    description: '成品库存超过警戒水位线20%，需优先去库存。',
-    targetNodeId: 'base-8', // Maps to 江门基地
-    severity: 'high',
-    active: false
-  }
-];
-
-// Helper to generate sparkline data
-const generateInventoryHistory = (baseLevel: number) => {
-    return Array.from({ length: 14 }, (_, i) => ({
-        day: `D-${14-i}`,
-        value: baseLevel * (0.8 + Math.random() * 0.4), // +/- variance
-        safeLine: 2000
-    }));
+const generateInventoryHistory = (baseLevel: number, trend: 'stable' | 'crash' = 'stable') => {
+    return Array.from({ length: 14 }, (_, i) => {
+        let val = baseLevel;
+        if (trend === 'crash') {
+            if (i > 10) val = val * 0.25; 
+            else val = val * (0.95 + Math.random() * 0.1);
+        } else {
+            val = val * (0.9 + Math.random() * 0.2);
+        }
+        return {
+            day: `D-${14-i}`,
+            value: Math.floor(val),
+            safeLine: 2000
+        };
+    });
 };
 
-const generateProductionLines = (baseId: string): ProductionLineData[] => {
+const generateProductionLines = (baseId: string, isBroken: boolean): ProductionLineData[] => {
     const types: ('LFP' | 'NCM' | 'Pack')[] = ['LFP', 'NCM', 'Pack'];
     return Array.from({ length: 3 }, (_, i) => ({
         id: `${baseId}-line-${i}`,
         name: `Line ${i+1} (${types[i]})`,
         type: types[i],
-        status: Math.random() > 0.85 ? 'maintenance' : (Math.random() > 0.9 ? 'error' : 'running'),
-        efficiency: 92 + Math.random() * 6, // 92-98%
-        yieldRate: 95 + Math.random() * 4, // 95-99%
+        status: isBroken ? 'error' : 'running', 
+        efficiency: isBroken ? 0 : 92 + Math.random() * 6,
+        yieldRate: 95 + Math.random() * 4,
         currentProduct: types[i] === 'Pack' ? 'Pack-590Mod' : 'Cell-280Ah'
     }));
 };
 
-// Generate realistic orders based on a target volume to match forecast logic
-const generateOrders = (custId: string, targetVolume: number): OrderData[] => {
-    const orderCount = Math.floor(Math.random() * 3) + 2; // 2 to 4 orders
-    const orders: OrderData[] = [];
-    let currentTotal = 0;
-
-    for (let i = 0; i < orderCount - 1; i++) {
-        // Distribute 20-50% of target to each order
-        const vol = Math.floor((targetVolume - currentTotal) * (0.2 + Math.random() * 0.3));
-        currentTotal += vol;
-        orders.push({
-            id: `ORD-${custId.split('-')[1]}-${100+i}`,
-            product: Math.random() > 0.5 ? '5系高压三元' : '磷酸铁锂-储能',
-            volume: vol,
-            progress: Math.floor(Math.random() * 90),
-            dueDate: `2024-11-${15 + i*5}`,
-            status: Math.random() > 0.85 ? 'delayed' : 'on-track'
-        });
-    }
-
-    // Add remaining volume to last order to ensure sum ≈ target
-    const remaining = Math.max(100, targetVolume - currentTotal);
-    orders.push({
-        id: `ORD-${custId.split('-')[1]}-${100+orderCount-1}`,
-        product: 'Battery',
-        volume: remaining,
-        progress: Math.floor(Math.random() * 90),
-        dueDate: `2024-12-05`,
-        status: Math.random() > 0.9 ? 'delayed' : 'on-track'
-    });
-    
-    return orders;
-};
-
-// Generate Mock Data for the Graph
 const generateMockData = (): GraphData => {
   const nodes: NodeData[] = [];
   const links: LinkData[] = [];
 
-  // 1. Suppliers (10)
-  const supplierNames = ['赣锋锂业', '天齐锂业', '杉杉股份', '恩捷股份', '天赐材料', '容百科技', '当升科技', '中伟股份', '诺德股份', '璞泰来'];
-  supplierNames.forEach((name, i) => {
-    // Random status
-    const rand = Math.random();
-    const status = rand > 0.9 ? 'critical' : rand > 0.8 ? 'warning' : 'normal';
-    
-    nodes.push({
-      id: `sup-${i}`,
-      name,
-      type: NodeType.SUPPLIER,
-      status: status as any,
-      inventoryLevel: Math.floor(Math.random() * 5000) + 1000,
-      activeAlerts: status !== 'normal' ? 1 + Math.floor(Math.random() * 2) : 0,
-      deliveryAccuracy: 95 + Math.random() * 5
-    });
-  });
+  // --- 1. Upstream Suppliers (Raw Material) ---
+  const suppliers = [
+      { id: 'sup-ganfeng', name: '赣锋锂业 (Ganfeng)', material: 'Lithium', status: 'critical', inv: 150 }, // Root Cause
+      { id: 'sup-tianqi', name: '天齐锂业 (Tianqi)', material: 'Lithium', status: 'normal', inv: 3000 },
+      { id: 'sup-huayou', name: '华友钴业 (Huayou)', material: 'Cobalt', status: 'normal', inv: 4500 },
+      { id: 'sup-semcorp', name: '恩捷股份 (Semcorp)', material: 'Separator', status: 'normal', inv: 8000 },
+      { id: 'sup-tinci', name: '天赐材料 (Tinci)', material: 'Electrolyte', status: 'normal', inv: 6000 }
+  ];
 
-  // 2. Bases (10)
-  const baseLocations = ['常州基地', '洛阳基地', '厦门基地', '成都基地', '武汉基地', '合肥基地', '黑龙江基地', '广州基地', '江门基地', '眉山基地'];
-  baseLocations.forEach((name, i) => {
-    const inventory = Math.floor(Math.random() * 20000) + 5000;
-    // Random status
-    const rand = Math.random();
-    const status = rand > 0.85 ? 'critical' : rand > 0.7 ? 'warning' : 'normal';
-
-    nodes.push({
-      id: `base-${i}`,
-      name,
-      type: NodeType.BASE,
-      status: status as any,
-      capacityUtilization: 85 + Math.random() * 10,
-      inventoryLevel: inventory,
-      inventoryCapacity: 30000,
-      inventoryHistory: generateInventoryHistory(inventory),
-      productionLines: generateProductionLines(`base-${i}`),
-      activeAlerts: status !== 'normal' ? 2 : 0,
-      details: {
-        batchDelivery: ['2023-W42', '2023-W44', '2023-W46'],
-        monthlyForecast: [120, 130, 145, 140, 155, 160],
-        actualSales: [118, 129, 142, 138, 150, 158]
-      }
-    });
-  });
-
-  // 3. Customers (7)
-  const customers = ['小鹏', '广汽', '马自达', '长安', '深蓝', '东风乘用车', '零跑'];
-  customers.forEach((name, i) => {
-    // Generate Forecast (Base 5000-10000)
-    const forecast = Math.floor(Math.random() * 5000) + 5000;
-    
-    // Generate Target Order Volume
-    const ratio = 0.7 + (Math.random() * 0.6); // Range: 0.7x to 1.3x
-    const targetOrderVolume = Math.floor(forecast * ratio);
-    
-    // Random status
-    const rand = Math.random();
-    const status = rand > 0.9 ? 'critical' : rand > 0.8 ? 'warning' : 'normal';
-
-    nodes.push({
-      id: `cust-${i}`,
-      name,
-      type: NodeType.CUSTOMER,
-      status: status as any,
-      demandForecast: forecast,
-      deliveryAccuracy: 92 + Math.random() * 8,
-      onTimeRate: 90 + Math.random() * 10,
-      activeOrders: generateOrders(`cust-${i}`, targetOrderVolume),
-      activeAlerts: status !== 'normal' ? 1 : 0,
-      supplyingBases: [], // Filled during linking
-      details: {
-        batchDelivery: ['批次A-101', '批次B-202', '批次C-303'],
-        monthlyForecast: Array.from({length: 6}, () => Math.floor(Math.random() * 1000) + 500),
-        actualSales: []
-      }
-    });
-  });
-
-  // Generate Links
-  // Suppliers -> Bases
-  nodes.filter(n => n.type === NodeType.SUPPLIER).forEach((sup, i) => {
-    let targetIndices = [];
-    if (i === 0) {
-      targetIndices = [0, 1, 4];
-    } else {
-       targetIndices = [
-        (i + 1) % 10, 
-        (i + 3) % 10
-      ];
-    }
-    
-    targetIndices.forEach(baseIndex => {
-      // Simulate Material Flow Volume (e.g., Tons/Month)
-      const flowVolume = Math.floor(Math.random() * 800) + 200;
-      links.push({
-        source: sup.id,
-        target: `base-${baseIndex}`,
-        value: flowVolume,
-        type: 'material',
-        status: sup.status === 'critical' ? 'critical' : 'normal'
+  suppliers.forEach((s, i) => {
+      nodes.push({
+          id: s.id,
+          name: s.name,
+          type: NodeType.SUPPLIER,
+          status: s.status as any,
+          inventoryLevel: s.inv,
+          activeAlerts: s.status === 'critical' ? 3 : 0,
+          deliveryAccuracy: s.status === 'critical' ? 45 : 98
       });
-    });
   });
 
-  // Bases -> Customers (Explicit Logic)
-  const customerCount = customers.length;
-  nodes.filter(n => n.type === NodeType.BASE).forEach((base, i) => {
-    // Distribute bases to customers in a round-robin + overlap fashion to ensure connectivity
-    const custIndex1 = i % customerCount;
-    const custIndex2 = (i + 1) % customerCount;
-    
-    // Add extra random connection for density for first few bases
-    const targets = [custIndex1, custIndex2];
-    if (i < 3) targets.push((i + 3) % customerCount);
+  // --- 2. Midstream Production Bases ---
+  const bases = [
+      { id: 'base-ningde', name: '宁德总部 (HQ)', type: 'Cell/Pack', status: 'warning', cap: 50000, inv: 12000 },
+      { id: 'base-changzhou', name: '常州基地 (Changzhou)', type: 'Cell', status: 'critical', cap: 30000, inv: 800 }, // Affected
+      { id: 'base-yibin', name: '宜宾基地 (Yibin)', type: 'Cell', status: 'normal', cap: 40000, inv: 25000 },
+      { id: 'base-shanghai', name: '上海临港 (Shanghai)', type: 'Pack', status: 'normal', cap: 20000, inv: 8000 },
+      { id: 'base-erfurt', name: '德国工厂 (Erfurt)', type: 'Cell', status: 'normal', cap: 15000, inv: 10000 },
+  ];
 
-    targets.forEach(custIndex => {
-      const custNode = nodes.find(n => n.id === `cust-${custIndex}`);
-      if (custNode && custNode.supplyingBases) {
-          // Avoid duplicates in the supplying bases list text
-          if (!custNode.supplyingBases.includes(base.name)) {
-              custNode.supplyingBases.push(base.name);
-          }
-      }
-
-      const isMainRoute = Math.random() > 0.6;
-      const flowVolume = isMainRoute ? Math.floor(Math.random() * 3000) + 2000 : Math.floor(Math.random() * 1000) + 500;
-      
-      links.push({
-        source: base.id,
-        target: `cust-${custIndex}`,
-        value: flowVolume,
-        type: 'pack',
-        status: base.status === 'critical' ? 'critical' : 'normal'
+  bases.forEach((b, i) => {
+      const isAffected = b.status === 'critical';
+      nodes.push({
+          id: b.id,
+          name: b.name,
+          type: NodeType.BASE,
+          status: b.status as any,
+          capacityUtilization: isAffected ? 25 : 92,
+          inventoryLevel: b.inv,
+          inventoryCapacity: b.cap,
+          inventoryHistory: generateInventoryHistory(b.inv, isAffected ? 'crash' : 'stable'),
+          productionLines: generateProductionLines(b.id, isAffected),
+          activeAlerts: isAffected ? 5 : b.status === 'warning' ? 2 : 0
       });
-    });
   });
+
+  // --- 3. Downstream Customers ---
+  const customers = [
+      { id: 'cust-tesla', name: 'Tesla (Shanghai)', demand: 12000, status: 'critical' }, // Affected
+      { id: 'cust-bmw', name: 'BMW (Munich)', demand: 8000, status: 'normal' },
+      { id: 'cust-nio', name: 'NIO (Hefei)', demand: 6000, status: 'normal' },
+      { id: 'cust-vw', name: 'VW (Wolfsburg)', demand: 9000, status: 'normal' },
+      { id: 'cust-ford', name: 'Ford (Detroit)', demand: 5000, status: 'normal' },
+  ];
+
+  customers.forEach((c, i) => {
+      nodes.push({
+          id: c.id,
+          name: c.name,
+          type: NodeType.CUSTOMER,
+          status: c.status as any,
+          demandForecast: c.demand,
+          deliveryAccuracy: c.status === 'critical' ? 65 : 99,
+          activeOrders: [
+              { id: `ORD-${202400+i}`, product: 'NCM-811-Pack', volume: c.demand, progress: c.status === 'critical' ? 40 : 85, dueDate: '2024-11-15', status: c.status === 'critical' ? 'delayed' : 'on-track' }
+          ],
+          activeAlerts: c.status === 'critical' ? 2 : 0
+      });
+  });
+
+  // --- Links (Ontology Relationships) ---
+  
+  // Critical Path (The Crisis)
+  links.push({ source: 'sup-ganfeng', target: 'base-changzhou', value: 500, type: 'material', status: 'critical' });
+  links.push({ source: 'base-changzhou', target: 'cust-tesla', value: 2000, type: 'pack', status: 'critical' });
+
+  // Normal Flows - Suppliers to Bases
+  links.push({ source: 'sup-tianqi', target: 'base-ningde', value: 3000, type: 'material', status: 'normal' });
+  links.push({ source: 'sup-tianqi', target: 'base-yibin', value: 2000, type: 'material', status: 'normal' });
+  links.push({ source: 'sup-huayou', target: 'base-changzhou', value: 1500, type: 'material', status: 'warning' }); // Low stock warning
+  links.push({ source: 'sup-huayou', target: 'base-ningde', value: 4000, type: 'material', status: 'normal' });
+  links.push({ source: 'sup-semcorp', target: 'base-yibin', value: 5000, type: 'material', status: 'normal' });
+  links.push({ source: 'sup-semcorp', target: 'base-shanghai', value: 3000, type: 'material', status: 'normal' });
+  links.push({ source: 'sup-tinci', target: 'base-ningde', value: 4500, type: 'material', status: 'normal' });
+  
+  // Inter-Base Flows (Intermediate Goods)
+  links.push({ source: 'base-ningde', target: 'base-shanghai', value: 6000, type: 'cell', status: 'normal' });
+  links.push({ source: 'base-yibin', target: 'base-shanghai', value: 4000, type: 'cell', status: 'normal' });
+
+  // Base to Customer Flows
+  links.push({ source: 'base-shanghai', target: 'cust-tesla', value: 5000, type: 'pack', status: 'normal' });
+  links.push({ source: 'base-ningde', target: 'cust-nio', value: 6000, type: 'pack', status: 'normal' });
+  links.push({ source: 'base-erfurt', target: 'cust-bmw', value: 8000, type: 'pack', status: 'normal' });
+  links.push({ source: 'base-erfurt', target: 'cust-vw', value: 7000, type: 'pack', status: 'normal' });
+  links.push({ source: 'base-ningde', target: 'cust-ford', value: 5000, type: 'pack', status: 'normal' });
+
+  // Potential Repair Link (Capacity Sharing)
+  links.push({ source: 'base-ningde', target: 'cust-tesla', value: 0, type: 'pack', status: 'normal' }); // Alternative path
 
   return { nodes, links };
 };
 
 export const MOCK_DATA = generateMockData();
+export const INITIAL_SCENARIOS = [];

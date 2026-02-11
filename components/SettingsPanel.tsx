@@ -1,5 +1,6 @@
 
 
+
 import React, { useState, useEffect } from 'react';
 import { 
   Save, Server, Upload, Bot, Database, Globe, Lock, Box, Cuboid, Plus, 
@@ -13,7 +14,7 @@ import {
   Code, Braces, Play, Clock, Eye, Command, Filter, Send, ShoppingCart, Truck, Factory, Users,
   HardDrive, Puzzle, Cog, Package
 } from 'lucide-react';
-import { LLMConfig, DataSourceConfig, ObjectTypeDef, AISkill, ThemeConfig, LayoutMode, GlobalMode } from '../types';
+import { LLMConfig, DataSourceConfig, ObjectTypeDef, AISkill, ThemeConfig, LayoutMode, GlobalMode, BrandColor } from '../types';
 
 interface Props {
   currentConfig: LLMConfig;
@@ -146,6 +147,15 @@ const MANUFACTURING_CONNECTORS = [
 ];
 
 // --- CONSTANTS ---
+const BRAND_OPTIONS: { id: BrandColor, label: string, color: string }[] = [
+    { id: 'indigo', label: '靛青 (Indigo)', color: 'bg-indigo-600' },
+    { id: 'blue',   label: '科技蓝 (Blue)', color: 'bg-blue-600' },
+    { id: 'emerald',label: '智造绿 (Emerald)', color: 'bg-emerald-600' },
+    { id: 'violet', label: '紫罗兰 (Violet)', color: 'bg-violet-600' },
+    { id: 'orange', label: '活力橙 (Orange)', color: 'bg-orange-600' },
+    { id: 'slate',  label: '工业灰 (Slate)', color: 'bg-slate-700' },
+];
+
 const COLOR_OPTIONS = [
     { class: 'bg-white', name: '纯净白 (Clean)' },
     { class: 'bg-slate-50', name: '云雾灰 (Mist)' },
@@ -954,10 +964,33 @@ const SettingsPanel: React.FC<Props> = ({ currentConfig, themeConfig, onConfigSa
                       <p className="text-sm text-slate-500">自定义布局结构与主题色彩。</p>
                   </div>
               </div>
+              
+              {/* Brand Color Selector (New) */}
+              <div>
+                  <h4 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 px-1">0. 系统主色调 (Brand Color)</h4>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                        {BRAND_OPTIONS.map((opt) => (
+                            <button
+                                key={opt.id}
+                                onClick={() => onThemeChange({...themeConfig, brandColor: opt.id})}
+                                className={`flex items-center gap-2 p-3 rounded-lg border-2 transition-all hover:shadow-sm ${
+                                    themeConfig.brandColor === opt.id 
+                                    ? 'border-slate-800 bg-slate-50' 
+                                    : 'border-slate-100 bg-white hover:border-slate-300'
+                                }`}
+                            >
+                                <div className={`w-4 h-4 rounded-full ${opt.color}`}></div>
+                                <span className={`text-xs font-bold ${themeConfig.brandColor === opt.id ? 'text-slate-800' : 'text-slate-500'}`}>
+                                    {opt.label.split(' ')[0]}
+                                </span>
+                            </button>
+                        ))}
+                  </div>
+              </div>
 
               {/* Global Theme Selector */}
               <div>
-                  <h4 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 px-1">1. 全局主题 (Global Theme)</h4>
+                  <h4 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 px-1">1. 全局明暗模式 (Global Theme)</h4>
                   <div className="grid grid-cols-5 gap-4">
                       {['light', 'dark', 'warm', 'cool', 'fresh'].map((mode) => (
                           <button
